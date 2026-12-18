@@ -1,0 +1,32 @@
+---
+title: Natalia Puchades, Pablo Ribas y Eva Muscoi  #- CAMBIALO !!! vuestros nombres (individual: el tuyo)
+image: imagenes/foto.jpeg        #- CAMBIALO !!! poned una foto vuestra
+about:
+  template: jolla              #- {jolla, trestles, solana, marquee, broadside}
+  image-shape: rounded          #- {rectangle, rounded, round}
+  image-width: 16em
+  links:
+    - icon: envelope
+      text: e-mail
+      href: "mailto:napugre@alumni.uv.es"            #- CAMBIALO !!!
+    - icon: github
+      text: Github
+      href: "https://github.com/nataliapuchades"            #- CAMBIALO !!!
+    - icon: linkedin
+      text: LinkedIn
+      href: "https://www.linkedin.com/in/natalia-puchades-gregorio-749a1a299/"   #- CAMBIALO !!! (o borra estas 3 líneas)
+toc: false
+code-tools: false
+---
+
+¡Holaa!, somos Natalia Puchades Gregorio, Pablo Ribas Gómez y Eva Muscoi Bajenaru. &#128522;
+
+Esta web sirve para presentar nuestro trabajo en equipo para la asignatura "Programación y manejo de datos en la era del Big Data", optativa del Grado en Economía en la Facultad de Economía de la Universitat de València.
+
+La web de la asignatura está [aquí](https://perezp44.github.io/intro-ds-26-27-web/) y los trabajos de nuestros compañeros de curso pueden verse [aquí](https://perezp44.github.io/intro-ds-26-27-web/05-trabajos-estudiantes.html).
+
+Nuestro trabajo lleva por título: "Vivienda en España: ¿quién puede pagarla? Precios, jóvenes y factores explicativos por CCAA". El objetivo es analizar cómo ha cambiado el precio de la vivienda en España, diferenciando por Comunidades Autónomas y entender con evidencia real cuáles han podido ser algunas de las causas de la crisis de vivienda actual; así como algunas de sus consecuencias más directas.
+
+El trabajo puede verse [aquí](trabajo.qmd), y las slides [aquí](slides.qmd){target="_blank"}.
+
+<!-- para el trabajo INDIVIDUAL: cambia el texto (soy, mi trabajo ...) y quita el link a las slides -->

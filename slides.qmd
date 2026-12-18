@@ -1,0 +1,582 @@
+---
+#- para el trabajo INDIVIDUAL: borra este fichero y las 3 líneas de "Slides" en _quarto.yml
+title: "Vivienda en España: ¿quién puede pagarla?"   #- CAMBIALO !!!
+subtitle: "Precios, jóvenes y factores explicativos por CCAA"
+author: "Natalia Puchades, Pablo Ribas y Eva Muscoi"             #- CAMBIALO !!!
+date: today     #"`r format(Sys.Date(), '%d/%m/%Y')`"      #- CAMBIALO !!! (formato YYYY-MM-DD)
+format:
+  revealjs:
+    theme: beige                 #- {default, simple, dark, night, moon, serif, solarized, sky, beige, league, blood}
+    slide-number: c/t
+    transition: fade
+    width: 1600
+    height: 900
+    scrollable: true
+    footer: "Slides hechas con [Quarto](https://quarto.org/). Licencia [CC BY](https://creativecommons.org/licenses/by/4.0/deed.es). [Volver a la web](index.html)"
+    title-slide-attributes:
+      data-background-color: "#FFFBF7"   #- color de fondo de la slide del título
+execute:
+  echo: false                   #- en las slides no se ve el código
+---
+
+```{r datos}
+#| include: false
+library(tidyverse)
+library(leaflet)
+library(plotly)
+library(gt)
+library(eurostat)
+library(ineapir) 
+library(dplyr)
+
+df_ipv_ccaa <- read_csv("./datos/ine_ipv.csv")
+df_turi <- read_csv("./datos/ine_turistic.csv")
+df_tipo <- read_csv("./datos/ine_tiposinteres.csv")
+df_9994_raw <- read_csv("./datos/tenencia.csv")
+df_edad_emancipacion <- read_csv("./datos/edad_emancipacion.csv")
+
+
+# ¿Cómo hemos manipulado las tablas? Aquí lo mostramos
+
+# 1.- índices de precios de vivienda por CCAA (79540)
+
+# nos quedamos solo con el año 2025, y filtramos solo las filas que tengan el dato general de cada año.
+df_ipv_ccaa1 <- df_ipv_ccaa |> 
+  filter(grepl("Variación anual\\. General", Comunidad_Autónoma)) |>  #debo usar grepl ya que no existe una columna separada con general
+  # si no, que está separado con un . del nombre de la comunidad autonoma
+  filter(Anyo == 2025)
+
+# 2.- Para el % de viviendas turísticas (39365)
+
+df_turi <- df_turi |> 
+  mutate(territorio = str_extract(Comunidad_Autónoma, "^[^.]+")) #separo la columna de comunidades autonomas
+
+#como hay provincias y CCAA, elegimos con qúe filas nos quedaremos con este vector:
+ccaa <- c("Total Nacional", "Andalucía", "Aragón", "Asturias, Principado de",
+          "Balears, Illes", "Canarias", "Cantabria", "Castilla y León",
+          "Castilla - La Mancha", "Cataluña", "Comunitat Valenciana",
+          "Extremadura", "Galicia", "Madrid, Comunidad de",
+          "Murcia, Región de", "Navarra, Comunidad Foral de",
+          "País Vasco", "Rioja, La", "Ceuta", "Melilla")
+
+df_turi <- df_turi |> filter(territorio %in% ccaa) |> #como salen provincias en el df original, le indico que solo quiero las CCAA
+  filter(Anyo == 2025) |> 
+  distinct(Comunidad_Autónoma, Anyo, .keep_all = TRUE)  #porque hay provincias que se llaman como CCAA y salen repetidas
+
+# Junto los dataframe 1 y 2 para utilizarlos juntos:
+
+#para unir ambos df, debo separar el nombre de la CCAA de la primera columna
+df_ipv_ccaa1 <- df_ipv_ccaa1 %>%
+  mutate(Comunidad_Autónoma = str_extract(Comunidad_Autónoma, "^[^.]+"),  
+         Comunidad_Autónoma = if_else(Comunidad_Autónoma == "Nacional", "Total Nacional", Comunidad_Autónoma))  
+#aqui ademas transformo si la CCAA pone nacional, llamo Total Nacional, para que sean iguales en ambos df
+
+
+df_turi <- df_turi %>%
+  mutate(Comunidad_Autónoma = str_extract(Comunidad_Autónoma, "^[^.]+"))
+
+# junto los dataframes 1 y 2
+df_ipv_turi <-  full_join(df_ipv_ccaa1, df_turi, by = "Comunidad_Autónoma") |> 
+  select(anyo = Anyo.x, Comunidad_Autónoma, IPV, Porcentaje)
+
+# 3.- Este para los tipos de interes de las hipotecas (24460)
+
+#como en la columna CCAA hay muchos tipos, me quedo solo con fijo y variable y creamos una nueva
+# columna llamada tipo que indique si es fijo o variable, para tenerla por separado y poder filtrar más fácilmente
+df_tipo <- df_tipo |>
+  filter(str_detect(Comunidad_Autónoma, "^Viviendas\\. Tipo de interés medio"),
+         str_detect(Comunidad_Autónoma, "Fijo|Variable")) |>
+  mutate(tipo = if_else(str_detect(Comunidad_Autónoma, "Fijo"), "Fijo", "Variable"))
+
+# 4.- EVOLUCIÓN RÉGIMEN TENENCIA EN JOVENES EN ESPAÑA
+
+# Separo columna nombre en limpio
+df_tenencia <- df_9994_raw %>%
+  separate(Nombre,
+           into = c("sexo", "edad", "ccaa", "tenencia", "unidad"),
+           sep = "\\. ",
+           extra = "drop") %>%
+  mutate(anyo = as.numeric(format(as.Date(Fecha), "%Y")),
+         valor = as.numeric(Valor)) %>%
+  select(anyo, sexo, edad, ccaa, tenencia, valor)
+
+#df para el gráfico de tenencia, seleccionamos la edad de los jovenes, el totla nacional, en ambos sexos
+df_grafico3 <- df_tenencia %>%
+filter(sexo == "Ambos sexos",
+       edad == "De 16 a 29 años",
+       ccaa == "Total Nacional",
+       tenencia %in% c("Propiedad", 
+                       "Alquiler a precio de mercado", 
+                       "Alquiler inferior al precio de mercado", 
+                       "Cesión")) %>%
+  mutate(regimen = ifelse(tenencia %in% c("Alquiler a precio de mercado", "Alquiler inferior al precio de mercado"),
+                          "Alquiler",
+                          tenencia)) %>%
+  group_by(anyo, regimen) %>%
+  summarise(porcentaje = sum(valor, na.rm = TRUE), .groups = "drop")
+
+#5.- Crecimiento general del IPV Nacional y por CCAA (79540), personalización y creación de paletas de colores para los mapas interactivos
+
+#Primero ajusto df_ipv_ccaa para dividirlo por tipo de vivienda, CCAA y el indicador según si es media o variación anual:
+df_ipv_limpio <- df_ipv_ccaa %>%
+  # Separamos la columna en tres variables por cada "." que detecte
+  separate(
+    Comunidad_Autónoma,
+    into = c("CCAA", "Indicador", "Tipo_vivienda"),
+    sep = "\\.",
+    extra = "drop"
+  ) %>%
+  # Eliminamos espacios innecesarios
+  mutate(
+    CCAA = str_trim(CCAA),
+    Indicador = str_trim(Indicador),
+    Tipo_vivienda = str_trim(Tipo_vivienda)
+  )
+
+# Creamos “df_ipv_general” para filtrar por el IPV medio general excluyendo Ceuta y Melilla, y los valores nacionales:
+df_ipv_general <- df_ipv_limpio |>
+  filter(Indicador == "Media anual", Tipo_vivienda == "General",
+         !CCAA %in% c("Nacional", "Ceuta", "Melilla"))
+
+# Evolución  de las CCAA respecto al total nacional
+# Empiezo definiendo “df_ipv_nacional” para tener un df de vivienda general con datos de media anual:
+df_ipv_nacional <- df_ipv_limpio |>
+  filter(CCAA == "Nacional", Indicador == "Media anual",
+         Tipo_vivienda == "General") |>
+  select(Anyo, IPV) |>
+  arrange(Anyo)
+
+# Defino, seguidamente, dónde se alcanza el mínimo del IPV nacional:
+minimo_ipv_nacional <- df_ipv_nacional |>
+  filter(!is.na(IPV)) |>
+  slice_min(IPV, n = 1, with_ties = FALSE)
+
+
+# 6.- Diferencias entre la evolución del IPV de cada comunidad frente a las demás en un facet_wrap
+
+#Creo un vector de las CCAA con mayor volatilidad en el mercado inmobiliario
+ccaa_seleccionadas <- c("Balears, Illes", "Madrid, Comunidad de",
+                        "País Vasco", "Cataluña",
+                        "Comunitat Valenciana", "Andalucía")
+
+#Filtro por las CCAA definidas en el vector
+df_ccaa_tensionado <- df_ipv_general |>
+  filter(CCAA %in% ccaa_seleccionadas)
+
+# CCAA_1 < CCAA_2 elimina las comparaciones consigo misma y las invertidas.
+df_diferencias_todas <- df_ccaa_tensionado |>
+  select(Anyo, CCAA_1 = CCAA, IPV_1 = IPV) |>
+  inner_join(df_ccaa_tensionado |>
+               select(Anyo, CCAA_2 = CCAA, IPV_2 = IPV),
+             by = "Anyo") |>
+  filter(CCAA_1 < CCAA_2) |>
+  mutate(Comparacion = paste(CCAA_1, "-", CCAA_2),
+         Diferencia_IPV = IPV_1 - IPV_2) |>
+  select(Anyo, CCAA_1, CCAA_2, Comparacion, Diferencia_IPV)
+
+# Año en que cada pareja presenta la mayor diferencia absoluta.
+resumen_diferencias_ccaa <- df_diferencias_todas |>
+  filter(!is.na(Diferencia_IPV)) |>
+  group_by(Comparacion) |>
+  slice_max(order_by = abs(Diferencia_IPV), n = 1, with_ties = FALSE) |>
+  ungroup() |>
+  transmute(Comparacion,
+            Anyo_maximo = Anyo,
+            Diferencia_en_ese_anyo = Diferencia_IPV,
+            Max_diferencia_absoluta = abs(Diferencia_IPV)) |>
+  arrange(desc(Max_diferencia_absoluta))
+
+comparaciones_destacadas <- resumen_diferencias_ccaa |>
+  slice_head(n = 3) |>
+  pull(Comparacion)
+
+#Creo una columna de comparación entre diferencias de las CCAA
+df_diferencias_todas <- df_diferencias_todas |>
+  mutate(Destacada = Comparacion %in% comparaciones_destacadas)
+
+
+# 7.- Mapas de España comparando IPV 2007-2024
+# Los códigos INE de las 17 CCAA permiten unir los datos al mapa.
+codigos_ccaa <- tibble(
+  CCAA = c("Andalucía", "Aragón", "Asturias, Principado de", "Balears, Illes",
+           "Canarias", "Cantabria", "Castilla y León", "Castilla - La Mancha",
+           "Cataluña", "Comunitat Valenciana", "Extremadura", "Galicia",
+           "Madrid, Comunidad de", "Murcia, Región de",
+           "Navarra, Comunidad Foral de", "País Vasco", "Rioja, La"),
+  codauto = sprintf("%02d", 1:17))
+
+#Definimos “df_ipv_mapas” donde se incluya el código de las CCAA a partir de un “left_join()”
+df_ipv_mapas <- df_ipv_general |>
+  mutate(CCAA = if_else(CCAA == "Castilla-La Mancha",
+                        "Castilla - La Mancha", CCAA)) |>
+  filter(Anyo %in% c(2007, 2024)) |>
+  left_join(codigos_ccaa, by = "CCAA")
+
+# Creo las geometrías de las CCAA
+geo_ccaa <- mapSpain::esp_get_ccaa(moveCAN = TRUE) |>
+  mutate(codauto = sprintf("%02d", as.integer(as.character(codauto))))
+
+# Creamos los data.frames para 2007 y 2024
+mapa_ipv_2007_df <- geo_ccaa |>
+  filter(codauto %in% codigos_ccaa$codauto) |>
+  left_join(df_ipv_mapas |> filter(Anyo == 2007), by = "codauto")
+
+mapa_ipv_2024_df <- geo_ccaa |>
+  filter(codauto %in% codigos_ccaa$codauto) |>
+  left_join(df_ipv_mapas |> filter(Anyo == 2024), by = "codauto")
+
+# Creamos las paletas de colores
+paleta_2007 <- colorNumeric(
+  palette = c("antiquewhite", "deeppink"),
+  domain = mapa_ipv_2007_df$IPV
+)
+
+paleta_2024 <- colorNumeric(
+  palette = c("antiquewhite", "deeppink"),
+  domain = mapa_ipv_2024_df$IPV
+)
+
+```
+
+
+## Índice
+
+1. Introducción: nuestras preguntas de investigación
+2. Descarga de datos
+3. Tratamiento de los datos
+4. Evolución IPV por CCAA
+5. Mapa por CCAA del IPV (2024)
+6. Causas: relación % viviendas turísticas 
+7. Causas: evolución tipos de interés hipotecas 
+8. Consecuencias: régimen de tenencia
+9. Consecuencias: edad emancipación de los jóvenes (16-29 años)
+10. Conclusiones del trabajo y de nuestro aprendizaje
+11. Uso responsable de la IA
+12. Bibliografía
+
+
+## Encontrar casa, cada vez más difícil: el reto de la vivienda en España
+
+- ¿Cómo ha evolucionado el precio de la vivienda en las distintas comunidades autónomas españolas y qué factores económicos y de mercado pueden explicar sus diferencias?
+
+- ¿En qué medida el encarecimiento de la vivienda está relacionado con las dificultades de emancipación y acceso a la vivienda de los jóvenes?
+
+
+## Descarga de los datos 
+
+1. INE 79540: Índice de Precios de la Vivienda por CCAA
+2. INE 39365: viviendas turísticas
+3. INE 24460: tipos de interés hipotecarios
+4. INE 9994: régimen de tenencia (vinculado a ilc_lvho01 de Eurostat)
+5. Eurostat yth_demo_030: edad media de emancipación juvenil en España
+
+
+## Tratado de los datos
+
+- Carga y limpieza: importamos los CSV del INE y Eurostat y separamos la columna de nombre en variables (CCAA, indicador, tipo de vivienda).
+- Filtrado: nos quedamos solo con las CCAA, el año y el indicador de interés (p. ej., media anual general del IPV, hipotecas fijas o variables, jóvenes de 16 a 29 años).
+- Unión de tablas: full_join().
+
+Algunos problemas:
+
+1. Tablas INE: dentro de la columna "Comunidad Autónoma", aparecian características de la variable (p.ej: tipo fijo/variable, índice general/variación porcentual...). --> Tuvimos que separarlo en una nueva columna para poder filtrar. Solución: filter(str_detect) + mutate (if_else).
+
+2. Comunidades autónomas y provincias mezcladas: algunos nombres repetidos como Navarra, Murcia, Madrid...--> Tuvimos que crear un vector eligiendo los nombres exactos y filtramos. Ej: "Principado de Asturias". 
+
+
+## Evolución del precio de la vivienda por CCAA {.smaller}
+
+Trayectoria general: burbuja (2007), caída, recuperación y repunte reciente
+
+
+```{r}
+#| fig-width: 10
+#| fig-height: 5
+#| fig-align: "center"
+
+# Evolución  de las CCAA y del total nacional
+
+evolucion_ipv_ccaa_nacional <- ggplot(data = df_ipv_general,
+                                      aes(x = Anyo, y = IPV)) +
+  geom_line(aes(group = CCAA),
+            colour = "grey65", linewidth = 0.55, alpha = 0.75) +
+  geom_line(data = df_ipv_nacional, aes(x = Anyo, y = IPV),
+            colour = "red3", linewidth = 1.3) +
+  geom_vline(xintercept = minimo_ipv_nacional$Anyo[1],
+             colour = "steelblue", linetype = "dashed", linewidth = 0.9) +
+  geom_point(data = minimo_ipv_nacional, aes(x = Anyo, y = IPV),
+             colour = "steelblue", size = 2.8) +
+  geom_label(data = minimo_ipv_nacional,
+             aes(x = Anyo, y = IPV,
+                 label = paste0("Mínimo nacional: ", Anyo,
+                                "\nIPV: ", round(IPV, 2))),
+             colour = "steelblue", size = 3, hjust = -0.1, vjust = 1.3) +
+  geom_text(data = tail(df_ipv_nacional, 1),
+            aes(x = Anyo, y = IPV, label = "Nacional"),
+            colour = "red3", fontface = "bold", hjust = -0.15) +
+  scale_x_continuous(expand = expansion(mult = c(0.02, 0.12))) +
+  labs(title = "Evolución del IPV: CCAA y conjunto nacional",
+       subtitle = "Gris: comunidades autónomas | Rojo: España",
+       x = "Año", y = "IPV (índice)",
+       caption = "Fuente: Elaboración propia a partir del INE, tabla 79540.") +
+  theme_minimal() +
+  theme(plot.title = element_text(face = "bold", colour = "blue"))
+
+evolucion_ipv_ccaa_nacional
+
+```
+
+Por destacar algunos aspectos de la elaboración de las gráficas comparativas con facet_wrap y la generación de los mapas interactivos, destacaría: 
+
+- Uso de inner_join() y eliminación de duplicados: permite cruzar los datos de las seis CCAA y obtener las 15 comparaciones únicas del IPV entre ellas.
+
+- Identificación de las mayores diferencias absolutas: mediante group_by(), slice_max() y abs(), se identifican las parejas de comunidades con mayores diferencias en sus índices.
+
+## Mapa IPV por comunidades autónomas {.smaller}
+
+::: {.center-widget}
+```{r}
+#| fig-width: 10
+#| fig-height: 5
+#| fig-align: "center"
+
+
+mapa_ipv_2024_interactivo <- leaflet(mapa_ipv_2024_df) |>
+  addPolygons(
+    fillColor = ~ paleta_2024(IPV),
+    fillOpacity = 1,
+    color = "black",
+    weight = 1,
+    popup = ~ paste(CCAA, "IPV:", round(IPV, 2))
+  ) |>
+  addControl(
+    html = "IPV general por CCAA - 2024",
+    position = "topright"
+  ) |>
+  addControl(
+    html = "Fuente: INE (tabla 79540)",
+    position = "bottomleft"
+  )
+
+mapa_ipv_2024_interactivo
+
+```
+::: 
+
+- Integración de mapSpain, sf y leaflet: permite obtener y manipular las geometrías de las comunidades autónomas y construir mapas interactivos que representan territorialmente el IPV.
+
+- Unión de datos económicos y geográficos mediante left_join(): permite vincular los valores del IPV con las geometrías de cada comunidad a través de sus códigos autonómicos, haciendo posible su representación cartográfica.
+
+
+## Posible causa: ¿aumento de las viviendas turísticas? {.smaller}
+
+```{r}
+#| fig-width: 10
+#| fig-height: 5
+#| fig-align: "center"
+
+
+# ya puedo unir ambos df
+df_ipv_turi <-  full_join(df_ipv_ccaa1, df_turi, by = "Comunidad_Autónoma") |> 
+  select(anyo = Anyo.x, Comunidad_Autónoma, IPV, Porcentaje)
+
+destacadas <- df_ipv_turi |> filter(Comunidad_Autónoma %in% c("Canarias", "Balears, Illes"))
+
+ggplot(df_ipv_turi, aes(x= Porcentaje, y = IPV)) +
+  geom_point(color= "#2c7fb8") + 
+  geom_point(data= df_ipv_turi |> filter (Comunidad_Autónoma == "Total Nacional"), 
+      color = "red", size = 4) + 
+  geom_point(data = destacadas, size = 3, color = "#2EB052") +
+  ggrepel::geom_text_repel(aes(label = Comunidad_Autónoma), size = 3) +
+  labs(
+    title    = "Vivienda turística y precios de la vivienda por CCAA",
+    subtitle = "Relación entre el peso de la vivienda turística y la variación anual del IPV(2025)",
+    x        = "Viviendas turísticas (% del total de viviendas)",
+    y        = "Variación anual del IPV, 2025 (%)",
+    caption  = "Fuente: INE (IPV y Viviendas turísticas en España). El punto rojo es el total nacional."
+  ) +
+  theme(legend.position = "none") 
+
+```
+
+::: {.callout-note}
+## Cuidado!!! ⚠️
+El gráfico mide cuánto suben los precios, **no lo altos que ya eran**. Canarias y Baleares crecen menos porque partían de niveles muy elevados, así que no refleja la situación real del mercado.
+:::
+
+- Sin relación clara: Canarias y Baleares, bajo la media; Murcia y Aragón, máximas subidas.
+- Posible causa: precios de partida altos, menor margen de crecimiento.
+
+Herramientas: geom_point + ggrepel::geom_text_repel + geom_point (filtrado a Islas Canarias y Baleares)
+
+## ¿Cómo ha influido la evolución de los tipos de interés de las hipotecas? {.smaller}
+
+::: {.center-widget}
+
+```{r}
+#| fig-width: 10
+#| fig-height: 5
+#| fig-align: "center"
+
+p_inter <- ggplot(df_tipo, aes(x= Anyo, y= valor, color = tipo)) + 
+  geom_line() + 
+  annotate("text", x = 2008, y = 6.3,
+           label = "crisis financ.", fontface = "italic", size = 3) +
+  scale_y_continuous(limits = c(0, NA)) +
+  scale_x_continuous(breaks = seq(2003, 2025, by = 3)) +
+  labs(
+    title    = "Tipos de interés de las hipotecas: fijo vs variable (2003-2025)",
+    subtitle = "El tipo fijo supera al variable casi todo el periodo, pero convergen en 2021-2022",
+    x        = NULL, y        = "Tipo de interés medio anual (%)",
+    caption  = "Fuente: INE (HPT)") +
+  theme_minimal(base_size = 12) +
+  theme(
+    plot.title    = element_text(face = "bold"),
+    plot.subtitle = element_text(color = "grey30"),
+  )
+
+plotly::ggplotly(p_inter, tooltip = c("text", "x", "y"))
+
+```
+:::
+
+- Evolución: máximos con la crisis financiera, caída prolongada, repunte desde 2023.
+- Fijo vs. variable: fijo casi siempre más caro, mayor brecha 2008-2014, convergencia en 2025 (≈2,9-3 %).
+- Cautela: medias anuales, sin medir acceso a la vivienda.
+
+Herramientas: pivot_wider + geom_line + annotate + scale_x_continous + labs + + theme + plotly
+
+## Consecuencias: Régimen de tenencia en jóvenes (16-29 años) {.smaller}
+
+```{r}
+#| fig-width: 10
+#| fig-height: 5
+#| fig-align: "center"
+
+p_grafico3 <- ggplot(df_grafico3, aes(
+  x = factor(anyo), 
+  y = porcentaje, 
+  fill = regimen,
+  text = paste0("<b>", regimen, "</b><br>",
+                "Año: ", anyo, "<br>",
+                "Porcentaje: ", round(porcentaje, 1), "%")
+)) +
+  geom_col(position = "fill", width = 0.7) +
+  scale_y_continuous(labels = scales::percent) +
+  scale_fill_manual(values = c("Alquiler" = "#E07A5F", 
+                               "Propiedad" = "#3D405B", 
+                               "Cesión" = "#81B29A")) +
+  labs(title = "Evolución del régimen de tenencia en jóvenes (16-29 años)",
+       x = "Año",
+       y = "Porcentaje de hogares",
+       fill = "Régimen de tenencia") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+
+ggplotly(p_grafico3, tooltip = "text") %>%
+  layout(margin = list(t = 60))
+
+
+```
+
+
+- Gráfica de barras interactiva (ggplot-plotly).
+- Se observa el descenso en el porcentaje de jóvenes con vivienda en propiedad.
+- Auge del alquiler desde el 2004 hasta el 2025.
+
+Herramientas: geom_col ("fill") + scale_fill_manual + labs + theme + plotly 
+
+## Retraso en la edad de emancipación y efectos demográficos {.smaller}
+
+```{r}
+#| fig-width: 10
+#| fig-height: 5
+#| fig-align: "center"
+
+tabla3 <- df_grafico3 %>%
+  pivot_wider(names_from = regimen, values_from = porcentaje) %>%
+  left_join(
+    df_edad_emancipacion %>% filter(geo == "ES") %>% select(anyo, edad_emancipacion),
+    by = "anyo"
+  ) %>%
+  filter(anyo %in% c(2005, 2008, 2014, 2019, 2023, 2024, 2025)) %>%
+  select(Periodo = anyo,
+         `Edad media emancipación` = edad_emancipacion,
+         `% Propiedad` = Propiedad,
+         `% Alquiler` = Alquiler,
+         `% Cesión` = Cesión) %>%
+  arrange(Periodo)
+
+# ahora la hago bonita
+
+tabla3_gt <- tabla3 %>%
+  gt() %>%
+  tab_header(
+    title = md("**Emancipación y régimen de tenencia juvenil en España**"),
+    subtitle = "Edad media de salida del hogar parental y distribución por régimen (16-29 años)"
+  ) %>%
+  cols_align(
+    align = "center",
+    columns = everything()
+  ) %>%
+  fmt_number(
+    columns = `Edad media emancipación`,
+    decimals = 1
+  ) %>%
+  fmt_number(
+    columns = c(`% Propiedad`, `% Alquiler`, `% Cesión`),
+    decimals = 1,
+    pattern = "{x}%"
+  ) %>%
+  sub_missing(
+    columns = everything(),
+    missing_text = "—"
+  ) %>%
+  tab_source_note(
+    source_note = "Fuente: Elaboración propia a partir de INE (Encuesta de Condiciones de Vida) y Eurostat (yth_demo_030)."
+  ) %>%
+  opt_stylize(style = 1, color = "blue")
+
+tabla3_gt
+
+
+```
+
+
+- Paquete gt.
+- Unión de dos bases de datos (left join) para poder hacer una evaluación de la edad media de emancipación (INE) en función de la tenencia de propiedad (Eurostat).
+
+Herramientas: paquete dplyr + cols_align + fmt_number (%) + tab_source_note.
+
+## Conclusiones 
+
+::: {.incremental}
+- Precios desiguales: el mercado inmobiliario ha fluctuado mucho desde 2007; tras recuperarse de la crisis, el crecimiento reciente varía entre comunidades autónomas y no responde a un único factor.
+- Factores analizados: no hay una relación positiva clara entre viviendas turísticas y subida de precios en 2025, pero los tipos de interés hipotecarios condicionan el acceso a la vivienda.
+- Impacto en los jóvenes (16-29 años): la propiedad cayó del 54,9 % al 30,6 % (2008-2025), el alquiler subió del 36,5 % al 54,7 % y la edad media de emancipación pasó de 28,4 a 30,2 años.
+- Idea clave: el problema no es solo el precio, sino la desigualdad en el acceso a la vivienda, que limita la emancipación y la igualdad de oportunidades.
+:::
+
+
+## Uso responsable de la IA 
+
+1. Consultas sobre gráficos interactivos:
+
+- “leaflet()”  (usado para la generación de mapas interactivos), 
+- “addPolygons” (usado para delimitar las CCAA y poderlas pintar posteriormente por el valor del IPV)
+- “addControl” (usado para la personalización del gráfico).
+
+2. Corrección de errores de RStudio, avisos y verificación.
+
+
+
+## Bibliogarfía {.smaller}
+
+
+- Banco de España. (2026). Informe anual 2025. Banco de España. <https://www.bde.es/wbe/es/publicaciones/informes-memorias-anuales/informe-anual/informe-anual-2025.html>
+- Eurostat (2026a). Estimated average age of young people leaving the parental household by sex (yth_demo_030). <https://ec.europa.eu/eurostat/databrowser/view/yth_demo_030/default/table>. Datos descargados el 19 de noviembre de 2026.
+- Eurostat (2026b). Housing cost overburden rate by age, sex and poverty status - EU-SILC survey (ilc_lvho07a). <https://ec.europa.eu/eurostat/databrowser/view/ilc_lvho07a/default/table>. Datos descargados el 19 de noviembre de 2026.
+- Eurostat (2026c). Purchasing power parities (PPPs), price level indices and real expenditures for ESA 2010 aggregates (prc_ppp_ind). <https://ec.europa.eu/eurostat/databrowser/view/prc_ppp_ind/default/table>. Datos descargados el 19 de noviembre de 2026.
+- Lahti, L., Huovari, J., Kainu, M. y Biecek, P. (2017). Retrieval and analysis of Eurostat open data with the eurostat package. The R Journal, 9(1), 385-392. <https://doi.org/10.32614/RJ-2017-019>
+- Provivienda. (s. f.). Parque de vivienda: Régimen de tenencia. Observatorio de la Vivienda Asequible. https://provivienda.org/observatorio/causas-del-problema/regimen-tenencia/ 
