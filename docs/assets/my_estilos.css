@@ -1,0 +1,96 @@
+/* my_estilos.css: el CSS de vuestra web
+   Lo que pongáis aquí cambia el aspecto de la web.
+   Para probar: cambiad un valor, guardad, volved a hacer el render y mirad qué pasa
+   Lo que va entre barra-asterisco y asterisco-barra es un comentario: no hace nada */
+
+
+/* 1. Los títulos: h2 son los ##, h3 los ###
+   (si cambiáis de tema en _quarto.yml, revisad este color: con un tema oscuro no se vería) */
+h2, h3 {
+  color: #7A3410;                     /* azul oscuro. PRUEBA: cambiadlo, p.ej. a #b22222 */
+}
+
+
+/* 2. Una línea debajo de los ## */
+h2 {
+  border-bottom: 2px solid #F2A65A;   /* grosor, tipo de línea y color (naranja) */
+}
+
+
+/* 3. El texto (p son los párrafos; ul y ol, las listas) */
+p, ul, ol {
+  text-align: justify;                /* alineado a los dos lados. PRUEBA: left */
+}
+
+
+/* 4. Vuestras clases (empiezan por un punto). En el .qmd:  [este texto]{.subrayado-naranjita} */
+.subrayado-naranjita {
+  background-color: #fde3c8;          /* fondo naranja claro, como un subrayador */
+}
+
+.fuente {
+  font-size: 0.8em;                   /* más pequeño */
+  color: gray;
+}
+
+
+/* 5. Vuestras reglas: ponedlas aquí abajo */
+/* 5. Vuestras reglas: ponedlas aquí abajo */
+
+/* Banner del título */
+.quarto-title-banner {
+  background-color: #F4C9A0 !important;
+}
+
+.quarto-title-banner .title,
+.quarto-title-banner .subtitle,
+.quarto-title-banner .description {
+  color: #5A2A0E !important;
+}
+
+/* Barra de navegación */
+.navbar {
+  background-color: #F4C9A0 !important;
+}
+
+/* Texto, iconos y lupa de la barra */
+.navbar .navbar-title,
+.navbar .navbar-brand,
+.navbar .nav-link,
+.navbar .nav-link i,
+.navbar .bi,
+.navbar .quarto-navbar-tools a,
+.navbar .aa-DetachedSearchButton,
+.navbar .aa-DetachedSearchButton .aa-DetachedSearchButtonIcon {
+  color: #5A2A0E !important;
+}
+
+/* Al pasar el ratón o en la página activa */
+.navbar .nav-link:hover,
+.navbar .nav-link.active {
+  color: #C65A1E !important;
+} 
+
+
+/* Logo de la Facultad (es blanco, así que lo pasamos a marrón oscuro) */
+.navbar-brand img,
+.navbar-logo {
+  filter: brightness(0) saturate(100%) invert(15%) sepia(40%) saturate(900%) hue-rotate(350deg);
+}
+
+
+/* Times New Roman para toda la web */
+body,
+.navbar,
+.sidebar,
+.quarto-title,
+h1, h2, h3, h4, h5, h6,
+p, ul, ol, li, table {
+    font-family: "Times New Roman", Times, serif !important;
+}
+
+/* Tamaño e interlineado del texto */
+body {
+    font-size: 12pt;
+    line-height: 1.5;
+}
